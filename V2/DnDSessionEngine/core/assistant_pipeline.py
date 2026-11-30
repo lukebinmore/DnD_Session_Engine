@@ -1,9 +1,18 @@
 from DnDSessionEngine.core.theme import con
-from DnDSessionEngine.core.kanka import get_kanka_data
 from DnDSessionEngine.core.local_llm import launch_llm_server, run_local_generation
 import logging
 
 logger = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = """You are an intelligent Dungeons & Dragons campaign assistant.
+Your purpose is to help the user understand, explore and develop their campaign.
+You have access to campaign information retrieved from the user's campaign database.
+The user's campaign information is your primary source of truth.
+Treat supplied campaign information as authoritative.
+Never invent established campaign facts or present assumptions as facts unless asked to.
+Clearly distinguish between established facts and creative suggestions.
+If the available information is insufficient, say so rather than guessing.
+"""
 
 
 def run_assistant_pipeline():
@@ -21,4 +30,4 @@ def run_assistant_pipeline():
             break
 
         con.rule("AI Response", style="rule.dim")
-        con.print(run_local_generation(user_query))
+        con.print(run_local_generation(user_query, SYSTEM_PROMPT))

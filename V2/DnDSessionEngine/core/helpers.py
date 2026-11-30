@@ -41,6 +41,8 @@ def build_table(values, headers=[], title=None, numbered=False):
 
 
 def dump_to_file(data, path, title=None):
+    if isinstance(path, str):
+        path = Path(path)
     with path.open("w", encoding="utf-8") as file:
         json.dump(data, file, indent=4)
     if title:
@@ -68,6 +70,8 @@ def prompt_for_file():
 
 def read_json_file(path, text=None):
     file_content = None
+    if isinstance(path, str):
+        path = Path(path)
     try:
         with open(path, "r") as file:
             file_content = json.load(file)

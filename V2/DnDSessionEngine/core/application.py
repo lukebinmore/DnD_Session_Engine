@@ -4,6 +4,7 @@ from DnDSessionEngine.core.ingest_pipeline import run_ingest_pipeline
 from DnDSessionEngine.core.assistant_pipeline import run_assistant_pipeline
 from DnDSessionEngine.core.helpers import build_table
 from DnDSessionEngine.core.theme import con
+from DnDSessionEngine.core.database import close_database
 from rich.prompt import IntPrompt
 import traceback
 import logging
@@ -53,3 +54,4 @@ def run():
         print()
         logger.info("Program exited by user!")
         shutdown_llm_server()
+        close_database()

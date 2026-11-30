@@ -27,22 +27,12 @@ MODEL_PROFILES = {"small": {"context_size": 4068}, "medium": {"context_size": 81
 SELECTED_DEVICE = None
 LLM_PROCESS = None
 
-SYSTEM_PROMPT = """You are an intelligent Dungeons & Dragons campaign assistant.
-Your purpose is to help the user understand, explore and develop their campaign.
-You have access to campaign information retrieved from the user's campaign database.
-The user's campaign information is your primary source of truth.
-Treat supplied campaign information as authoritative.
-Never invent established campaign facts or present assumptions as facts unless asked to.
-Clearly distinguish between established facts and creative suggestions.
-If the available information is insufficient, say so rather than guessing.
-"""
 
-
-def run_local_generation(prompt, context="No Context", temperature=0.5):
+def run_local_generation(prompt, system_prompt="No Context", temperature=0.5, json_output=True):
     url = "http://127.0.0.1:8000/v1/chat/completions"
     payload = {
         "messages": [
-            {"role": "system", "content": f"{SYSTEM_PROMPT}\n\nCampaign Context:\n{context}"},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
         "temperature": temperature,
@@ -61,9 +51,13 @@ def run_local_generation(prompt, context="No Context", temperature=0.5):
         logger.error("Local model generation failed!")
         raise
 
+    print(result)
     content = result.get("choices", [])[0].get("message", {}).get("content")
     if not content:
         raise ValueError("Local model returned an empty response!")
+
+    if json_output:
+        content = json.loads(content)
 
     return content
 
