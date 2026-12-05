@@ -52,6 +52,7 @@ def kanka_post(url="", raw_data=None, timeout=10.0, mode="POST", *args, **kwargs
             if response.ok:
                 break
         except requests.exceptions.HTTPError as e:
+
             processed = process_http_error(e, raw_data)
             if not isinstance(processed, bool):
                 raw_data = processed
@@ -84,8 +85,8 @@ def kanka_get(url="", timeout=10.0, *args, **kwargs):
 
 
 def process_http_error(error, obj=None):
-    if not error.response or not error.response.status_code:
-        print(error)
+    if error.response is None or not error.response.status_code:
+        pprint(error)
         return False
 
     status_code = error.response.status_code
@@ -99,11 +100,12 @@ def process_http_error(error, obj=None):
         return True
     if status_code == 422:
         logger.error("Upload Failed, incorrect payload format!")
+        pprint(error.response.json())
         if obj:
             dump_to_file(obj, "PAYLOAD.json")
-            con.print("Payload saved to 'PAYLOAD.json'.", type="highlight")
+            con.print("Payload saved to 'PAYLOAD.json'.", style="highlight")
             con.print(
-                "Please update and safe the file and press enter. if the payload is not fixable, enter any value: ",
+                "Please update and save the file and press enter. if the payload is not fixable, enter any value: ",
                 style="menu.key",
             )
             response = input()

@@ -1,12 +1,36 @@
 from DnDSessionEngine.core.theme import con
 from surrealdb import Surreal, RecordID
 import logging
-
-from rich.pretty import pprint
+import re
 
 logger = logging.getLogger(__name__)
 
 db = None
+
+
+def search_similar_documents(embedding, limit=5):
+    query = f"""
+        SELECT
+            *,
+            vector::distance::knn() AS distance
+        FROM search_index
+        WHERE embedding <|{limit}, 40|> $embedding
+        ORDER BY distance ASC;
+    """
+
+    return db.query(query, {"embedding": embedding}).first()
+
+
+def save_search_documents(documents):
+    results = []
+    for document in documents:
+        result = db.create("search_index", document)
+        results.append(result)
+    return results
+
+
+def clear_table(table):
+    db.query(f"DELETE {table};").execute()
 
 
 def find_ref(key, ids, entity_type=None, array=False, single=True):
@@ -44,7 +68,21 @@ def get_record_field(id, field):
     if not isinstance(id, RecordID):
         id = RecordID("entities", id)
     record = db.select(id).execute()
-    return record.get(field) if record else None
+    value = record
+
+    for part in re.split(r"\.|\[|\]", field):
+        if not part:
+            continue
+        if isinstance(value, list):
+            value = value[int(part)]
+        elif isinstance(value, dict):
+            value = value.get(part)
+        else:
+            return None
+
+        if value is None:
+            return None
+    return value
 
 
 def get_records(ids=None, entity_type=None):
@@ -108,6 +146,7 @@ def format_record(record):
 def create_tables():
     db.query("""
         DEFINE TABLE IF NOT EXISTS entities SCHEMALESS;
+        DEFINE TABLE IF NOT EXISTS search_index SCHEMALESS;
     """).execute()
 
     db.query("""
@@ -118,6 +157,14 @@ def create_tables():
         DEFINE FIELD IF NOT EXISTS entity_id_ref ON TABLE entities TYPE option<record> REFERENCE;
         DEFINE FIELD IF NOT EXISTS character_id ON TABLE entities TYPE option<record> REFERENCE;
         DEFINE FIELD IF NOT EXISTS organisation_id ON TABLE entities TYPE option<record> REFERENCE;
+    """).execute()
+
+    db.query("""
+        DEFINE FIELD IF NOT EXISTS embedding ON TABLE search_index TYPE array<float>;
+        DEFINE INDEX IF NOT EXISTS embedding_idx ON search_index
+        FIELDS embedding
+        HNSW DIMENSION 768
+        DIST COSINE;
     """).execute()
 
 

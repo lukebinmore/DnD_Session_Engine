@@ -22,10 +22,42 @@ MODEL_URL = "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-o
 MODEL_FILE = "gpt-oss-20b-MXFP4.gguf"
 MODEL_PATH = MODEL_DIR / MODEL_FILE
 
-MODEL_PROFILES = {"small": {"context_size": 4068}, "medium": {"context_size": 8192}, "large": {"context_size": 16384}}
+EMBEDDING_MODEL_NAME = "EmbeddingGemma 300M"
+EMBEDDING_MODEL_URL = (
+    "https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/main/embeddinggemma-300M-Q8_0.gguf"
+)
+EMBEDDING_MODEL_FILE = "embeddinggemma-300M-Q8_0.gguf"
+EMBEDDING_MODEL_PATH = MODEL_DIR / EMBEDDING_MODEL_FILE
+
+MODEL_PROFILES = {"small": {"context_size": 4068}, "medium": {"context_size": 8192}, "large": {"context_size": 32768}}
 
 SELECTED_DEVICE = None
 LLM_PROCESS = None
+EMBEDDING_PROCESS = None
+
+
+def generate_embedding(text, is_query=False, title=None):
+    if not text or not text.strip():
+        raise ValueError("Cannot generate an embedding from empty text!")
+
+    if is_query:
+        prompt = f"task: search result | query: {text}"
+    else:
+        prompt = f"title: {title or 'none'} | text: {text}"
+
+    payload = {"input": prompt, "model": EMBEDDING_MODEL_NAME, "encoding_format": "float"}
+
+    request = urllib.request.Request(
+        "http://127.0.0.1:8001/v1/embeddings",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    with urllib.request.urlopen(request, timeout=120) as response:
+        result = json.loads(response.read().decode("utf-8"))
+
+    return result["data"][0]["embedding"]
 
 
 def run_local_generation(prompt, system_prompt="No Context", temperature=0.5, json_output=True):
@@ -51,7 +83,6 @@ def run_local_generation(prompt, system_prompt="No Context", temperature=0.5, js
         logger.error("Local model generation failed!")
         raise
 
-    print(result)
     content = result.get("choices", [])[0].get("message", {}).get("content")
     if not content:
         raise ValueError("Local model returned an empty response!")
@@ -63,100 +94,134 @@ def run_local_generation(prompt, system_prompt="No Context", temperature=0.5, js
 
 
 def shutdown_llm_server():
-    global LLM_PROCESS
+    global LLM_PROCESS, EMBEDDING_PROCESS
+    print()
 
-    if LLM_PROCESS and LLM_PROCESS.poll() is None:
-        logger.info("Shutting down local model server...")
-        LLM_PROCESS.terminate()
+    for process_name, process in [("Local model", LLM_PROCESS), ("Embedding model", EMBEDDING_PROCESS)]:
+        if process and process.poll() is None:
+            logger.info(f"Shutting down {process_name} server...")
+            process.terminate()
 
-        try:
-            LLM_PROCESS.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            logger.warning("Server didn't stop gracefully. Forcing shutdown...")
-            LLM_PROCESS.kill()
-            LLM_PROCESS.wait()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                logger.warning(f"{process_name} server didn't stop gracefully. Forcing shutdown...")
+                process.kill()
+                process.wait()
 
-        logger.info("Local model server shut down successfully!")
+            logger.info(f"{process_name} server shut down successfully!")
 
     LLM_PROCESS = None
+    EMBEDDING_PROCESS = None
 
 
-def launch_llm_server():
-    global LLM_PROCESS
-    logger.info("Starting local model server...")
-
+def launch_model_server(model_path, port, context_size, embedding=False, server_name="Model"):
     if SELECTED_DEVICE is None:
         raise RuntimeError("Local model has no device set!")
-
-    if LLM_PROCESS and LLM_PROCESS.poll() is None:
-        logger.info("Local model server is already running!")
-        return
 
     runtime_dir = CPU_DIR if SELECTED_DEVICE == "cpu" else VULKAN_DIR
     server_path = runtime_dir / "llama-server.exe"
 
-    model_profile = MODEL_PROFILES[load_config("Model Size")]
-
     command = [
         str(server_path),
         "--model",
-        str(MODEL_PATH),
+        str(model_path),
         "--n-gpu-layers",
         "0" if SELECTED_DEVICE == "cpu" else "99",
         "--ctx-size",
-        str(model_profile["context_size"]),
+        str(context_size),
         "--parallel",
         "1",
         "--host",
         "127.0.0.1",
         "--port",
-        "8000",
+        str(port),
     ]
+
+    if embedding:
+        command.append("--embedding")
+
     if isinstance(SELECTED_DEVICE, dict):
         command.extend(["--device", SELECTED_DEVICE["id"]])
 
-    logger.info("Starting local model server subprocess...")
-    log_file = open(runtime_dir / "llama-server.log", "w", encoding="utf-8")
-    LLM_PROCESS = subprocess.Popen(
+    logger.info(f"Starting {server_name} server on port {port}...")
+
+    log_file = open(runtime_dir / f"llama-server-{port}.log", "w", encoding="utf-8")
+
+    process = subprocess.Popen(
         command, stdout=log_file, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW
     )
-    logger.info("Local model server subprocess launched successfully!")
 
-    logger.info("Waiting for local model server boot...")
-    health_url = "http://127.0.0.1:8000/health"
+    logger.info(f"{server_name} server on port {port} launched successfully!")
+
+    health_url = f"http://127.0.0.1:{port}/health"
     timeout = time.monotonic() + 300
+
     while time.monotonic() < timeout:
-        if LLM_PROCESS.poll() is not None:
-            raise RuntimeError(f"Local model server exited unexpectedly! (Code: {LLM_PROCESS.returncode})")
+        if process.poll() is not None:
+            log_file.close()
+            raise RuntimeError(f"Model server on port {port} exited unexpectedly! (Code: {process.returncode})")
+
         try:
             with urllib.request.urlopen(health_url, timeout=2) as response:
                 if response.status == 200:
-                    logger.info("Local model server is ready!")
-                    return
+                    logger.info(f"{server_name} server on port {port} is ready!")
+                    log_file.close()
+                    return process
         except (urllib.error.URLError, TimeoutError):
             pass
-        finally:
-            log_file.close()
 
         time.sleep(1)
-    shutdown_llm_server()
-    raise TimeoutError("Local model server failed to start within 5 minutes!")
+
+    process.terminate()
+    process.wait()
+    log_file.close()
+    raise TimeoutError(f"Model server on port {port} failed to start within 5 minutes!")
 
 
-def download_model():
-    logger.info(f"Checking {MODEL_NAME}...")
+def launch_llm_server():
+    global LLM_PROCESS
+    server_name = "Local model"
+    logger.info("Starting local model server...")
 
-    if MODEL_PATH.exists() and MODEL_PATH.stat().st_size > 0:
-        logger.info(f"{MODEL_NAME} already downloaded. Skipping download!")
+    if LLM_PROCESS and LLM_PROCESS.poll() is None:
+        logger.info("Local model server is already running!")
         return
 
-    temp_path = MODEL_PATH.with_suffix(".part")
-    downloaded_bytes = temp_path.stat().st_size if temp_path.exists() else 0
-    request = urllib.request.Request(
-        MODEL_URL, headers={"Range": f"bytes={downloaded_bytes}-"} if downloaded_bytes else {}
+    model_profile = MODEL_PROFILES[load_config("Model Size")]
+    LLM_PROCESS = launch_model_server(
+        model_path=MODEL_PATH, port=8000, context_size=model_profile["context_size"], server_name=server_name
     )
 
-    logger.info(f"Downloading {MODEL_NAME} from Hugging Face...")
+
+def launch_embedding_server():
+    global EMBEDDING_PROCESS
+    server_name = "Embedding model"
+    logger.info("Starting embedding model server...")
+
+    if EMBEDDING_PROCESS and EMBEDDING_PROCESS.poll() is None:
+        logger.info("Embedding model server is already running!")
+        return
+
+    EMBEDDING_PROCESS = launch_model_server(
+        model_path=EMBEDDING_MODEL_PATH, port=8001, context_size=2048, embedding=True, server_name=server_name
+    )
+
+
+def download_model(model_name, model_url, model_path):
+    logger.info(f"Checking {model_name}...")
+
+    if model_path.exists() and model_path.stat().st_size > 0:
+        logger.info(f"{model_name} already downloaded. Skipping download!")
+        return
+
+    temp_path = model_path.with_suffix(".part")
+    downloaded_bytes = temp_path.stat().st_size if temp_path.exists() else 0
+    request = urllib.request.Request(
+        model_url, headers={"Range": f"bytes={downloaded_bytes}-"} if downloaded_bytes else {}
+    )
+
+    logger.info(f"Downloading {model_name} from Hugging Face...")
     try:
         with urllib.request.urlopen(request) as response:
             if downloaded_bytes:
@@ -186,7 +251,7 @@ def download_model():
                 TimeRemainingColumn(),
                 console=con,
             ) as progress:
-                task = progress.add_task(f"Downloading {MODEL_NAME}...", total=total_size, completed=completed)
+                task = progress.add_task(f"Downloading {model_name}...", total=total_size, completed=completed)
                 with temp_path.open("ab" if downloaded_bytes else "wb") as model_file:
                     while True:
                         block = response.read(block_size)
@@ -199,14 +264,14 @@ def download_model():
 
         if temp_path.stat().st_size != total_size:
             raise RuntimeError(
-                f"Incomplete download: expected {total_size} bytes, " f"received {temp_path.stat().st_size} bytes!"
+                f"Incomplete download: expected {total_size} bytes, received {temp_path.stat().st_size} bytes!"
             )
 
-        temp_path.rename(MODEL_PATH)
-        logger.info(f"{MODEL_NAME} downloaded successfully!")
+        temp_path.rename(model_path)
+        logger.info(f"{model_name} downloaded successfully!")
 
     except Exception:
-        logger.error(f"Failed to download {MODEL_NAME}!")
+        logger.error(f"Failed to download {model_name}!")
         raise
 
 
@@ -310,5 +375,6 @@ def initialise_llm():
     SELECTED_DEVICE = detect_hardware()
     if SELECTED_DEVICE == "cpu":
         download_runtime("cpu", RUNTIME_BUILDS["cpu"])
-    download_model()
+    download_model(MODEL_NAME, MODEL_URL, MODEL_PATH)
+    download_model(EMBEDDING_MODEL_NAME, EMBEDDING_MODEL_URL, EMBEDDING_MODEL_PATH)
     logger.info("Initialising Local Model, Done!")

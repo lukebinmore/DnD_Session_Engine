@@ -12,6 +12,8 @@ import traceback
 import logging
 import json
 
+from rich.pretty import pprint
+
 logger = logging.getLogger(__name__)
 
 TRUTH_LOG_SYSTEM_PROMPT = """You are an objective, meticulous scribe for a Dungeons & Dragons campaign.
@@ -282,16 +284,31 @@ def post_posts(posts, session_data):
     logger.info(f"Uploading {len(posts)} posts to Kanka...")
     for post in posts:
         id = post.pop("id")
+        con.print(f" - Posting Post For: {get_record_field(id, "name")}", style="highlight")
         eid = get_record_field(id, "entity_id")
         session_name = f"Session {session_data["Session Number"]}:"
         post["settings"] = {"collapsed": 1}
-        # prev_posts = get_record_field(id, "posts")
-        # post["position"] = -len(prev_posts) if prev_posts else 0
-        post["position"] = 0
+        post["position"] = 1
         if session_name not in post["name"]:
             post["name"] = f"{session_name} {post["name"]}"
         kanka_post(f"entities/{eid}/posts", post)
+        con.print(f" - Sorting Posts For: {get_record_field(id, "name")}", style="highlight")
+        prev_posts = get_record_field(id, "posts") or []
+        prev_posts.sort(key=sort_posts)
+        for p in range(len(prev_posts)):
+            kanka_post(f"entities/{eid}/posts/{prev_posts[p].get("post_id")}", {"position": p + 2}, mode="PATCH")
     logger.info(f"Posts uploaded {len(posts)} to Kanka successfully!")
+
+
+def sort_posts(post):
+    name = post.get("name")
+
+    try:
+        session_number = int(name.split(":")[0].split(" ")[1])
+        return (0, -session_number, "")
+    except (ValueError, IndexError):
+        created = datetime.strptime(post.get("created"), "%Y-%m-%dT%H:%M:%S.%fZ")
+        return (1, 0, -created.timestamp())
 
 
 def generate_posts(entities, truth_log, manifest):

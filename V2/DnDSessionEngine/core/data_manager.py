@@ -4,8 +4,6 @@ from DnDSessionEngine.core.kanka_config import KANKA_MODULES
 from surrealdb import RecordID
 import logging
 
-from rich.pretty import pprint
-
 logger = logging.getLogger(__name__)
 
 KANKA_DB_DIRECT_KEYS = [
@@ -277,6 +275,7 @@ def kanka_to_db(data=None):
                         "post_id": post.get("id"),
                         "entry": post.get("entry"),
                         "name": post.get("name"),
+                        "created": post.get("created_at"),
                     }
                 )
 

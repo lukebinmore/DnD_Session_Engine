@@ -52,13 +52,6 @@ LOCATIONS = {
     "description": "A list of location ids that are important/relevent to this entity, e.g. hometown of a character, region an organisation operates in, etc. Do not include locations just because they have been visited.",
 }
 
-STATUS_ID = {
-    "type": "integer",
-    "required": "no",
-    "action": "default",
-    "description": "The status ID for this entity. 1=Alive, 2=Missing, 3=Deceased, 5=Extinct, 6=Destroyed",
-}
-
 PARENT_ID = {
     "type": "string",
     "required": "no",
@@ -98,7 +91,12 @@ KANKA_ENTITY_TEMPLATES = {
             "action": "default",
             "description": "A list of appearance descriptor names and values. e.g. [['Hair', 'Short and brown'], ['Height', '6ft Tall'], ['Build', 'Heavyset with a barrel chest'], ['Race', 'Pale skinned Human']] etc",
         },
-        "status_id": STATUS_ID,
+        "status_id": {
+            "type": "integer",
+            "required": "no",
+            "action": "default",
+            "description": "The status ID for this entity. 1=Alive, 2=Missing, 3=Deceased",
+        },
     },
     "locations": {
         "name": NAME,
@@ -107,7 +105,12 @@ KANKA_ENTITY_TEMPLATES = {
         "title": TITLE,
         "type": TYPE,
         "parent_id": PARENT_ID,
-        "status_id": STATUS_ID,
+        "status_id": {
+            "type": "integer",
+            "required": "no",
+            "action": "default",
+            "description": "The status ID for this entity. 6=Destroyed",
+        },
     },
     "organisations": {
         "name": NAME,
@@ -116,7 +119,12 @@ KANKA_ENTITY_TEMPLATES = {
         "type": TYPE,
         "parent_id": PARENT_ID,
         "locations": LOCATIONS,
-        "status_id": STATUS_ID,
+        "status_id": {
+            "type": "integer",
+            "required": "no",
+            "action": "default",
+            "description": "The status ID for this entity. 13=Defunct",
+        },
         "members": {
             "type": "array of dictionaries",
             "required": "no",
@@ -208,6 +216,11 @@ KANKA_ENTITY_TEMPLATES = {
         "type": TYPE,
         "parent_id": PARENT_ID,
         "locations": LOCATIONS,
-        "status_id": STATUS_ID,
+        "status_id": {
+            "type": "integer",
+            "required": "no",
+            "action": "default",
+            "description": "The status ID for this entity. 4=Deceased, 5=Extinct",
+        },
     },
 }

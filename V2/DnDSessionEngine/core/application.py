@@ -51,7 +51,6 @@ def run():
         print(traceback.format_exc())
         input("Press any key to continue")
     finally:
-        print()
         logger.info("Program exited by user!")
         shutdown_llm_server()
         close_database()
