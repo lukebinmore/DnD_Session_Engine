@@ -19,8 +19,6 @@ from rich.markdown import Markdown
 import re
 import logging
 
-from rich.pretty import pprint
-
 logger = logging.getLogger(__name__)
 
 CHUNK_SIZE = 1000
@@ -70,7 +68,7 @@ USER QUESTION:
     return run_local_generation(
         prompt,
         system_prompt=SYSTEM_PROMPT,
-        temperature=0.5,
+        temperature=0.6,
         json_output=False,
     )
 
@@ -78,10 +76,10 @@ USER QUESTION:
 def format_campaign_context(retrieved_fields):
     context = []
 
-    for (record_id, field), content in retrieved_fields.items():
-        text = unescape(re.sub(r"<[^>]+>", " ", content)).strip()
+    for result in retrieved_fields.values():
+        text = unescape(re.sub(r"<[^>]+>", " ", result["content"])).strip()
 
-        context.append(f"Source: {record_id}\n" f"Field: {field}\n" f"Content:\n{text}")
+        context.append(f"Source: {result['source']}\n" f"Name: {result['name']}\n" f"Content:\n{text}")
 
     return "\n\n".join(context)
 
@@ -89,16 +87,35 @@ def format_campaign_context(retrieved_fields):
 def retrieve_campaign_context(question, limit=6):
     query_embedding = generate_embedding(question)
     results = search_similar_documents(query_embedding, limit)
+
     retrieved_fields = {}
 
     for result in results:
-        key = (result["record_id"], result["field"])
+        record_id = result["record_id"]
+        field = result["field"]
 
-        if key not in retrieved_fields:
-            content = get_record_field(result["record_id"], result["field"])
+        key = (record_id, field)
 
-            if content:
-                retrieved_fields[key] = content
+        if key in retrieved_fields:
+            continue
+
+        content = get_record_field(record_id, field)
+
+        if not content:
+            continue
+
+        # Retrieve the entity's name
+        source = get_record_field(record_id, "name")
+
+        # Determine the appropriate content name
+        if field.startswith("posts["):
+            post_index = int(field.split("[")[1].split("]")[0])
+            name = get_record_field(record_id, f"posts[{post_index}].name")
+            name = f"Post - {name}" if name else "Post"
+        else:
+            name = "Summary"
+
+        retrieved_fields[key] = {"source": source or "Unknown", "name": name, "content": content}
 
     return retrieved_fields
 

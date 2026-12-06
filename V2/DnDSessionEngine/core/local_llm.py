@@ -1,5 +1,5 @@
 from DnDSessionEngine.core.theme import con
-from DnDSessionEngine.core.config import VULKAN_DIR, CPU_DIR, MODEL_DIR, load_config
+from DnDSessionEngine.core.config import VULKAN_DIR, CPU_DIR, MODEL_DIR
 from rich.progress import Progress, TextColumn, BarColumn, DownloadColumn, TransferSpeedColumn, TimeRemainingColumn
 import urllib.request
 import zipfile
@@ -17,9 +17,11 @@ RUNTIME_BUILDS = {
     "vulkan": f"llama-{LLAMA_VERSION}-bin-win-vulkan-x64.zip",
     "cpu": f"llama-{LLAMA_VERSION}-bin-win-cpu-x64.zip",
 }
-MODEL_NAME = "GPT-OSS-20B"
-MODEL_URL = "https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf"
-MODEL_FILE = "gpt-oss-20b-MXFP4.gguf"
+
+
+MODEL_NAME = "Qwen3-8B"
+MODEL_URL = "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf"
+MODEL_FILE = "Qwen3-8B-Q4_K_M.gguf"
 MODEL_PATH = MODEL_DIR / MODEL_FILE
 
 EMBEDDING_MODEL_NAME = "EmbeddingGemma 300M"
@@ -29,7 +31,7 @@ EMBEDDING_MODEL_URL = (
 EMBEDDING_MODEL_FILE = "embeddinggemma-300M-Q8_0.gguf"
 EMBEDDING_MODEL_PATH = MODEL_DIR / EMBEDDING_MODEL_FILE
 
-MODEL_PROFILES = {"small": {"context_size": 4068}, "medium": {"context_size": 8192}, "large": {"context_size": 32768}}
+TOKEN_LIMIT = 32768
 
 SELECTED_DEVICE = None
 LLM_PROCESS = None
@@ -68,6 +70,8 @@ def run_local_generation(prompt, system_prompt="No Context", temperature=0.5, js
             {"role": "user", "content": prompt},
         ],
         "temperature": temperature,
+        "top_p": 0.95,
+        "top_k": 20,
     }
     request = urllib.request.Request(
         url, data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST"
@@ -188,9 +192,8 @@ def launch_llm_server():
         logger.info("Local model server is already running!")
         return
 
-    model_profile = MODEL_PROFILES[load_config("Model Size")]
     LLM_PROCESS = launch_model_server(
-        model_path=MODEL_PATH, port=8000, context_size=model_profile["context_size"], server_name=server_name
+        model_path=MODEL_PATH, port=8000, context_size=TOKEN_LIMIT, server_name=server_name
     )
 
 
@@ -204,7 +207,7 @@ def launch_embedding_server():
         return
 
     EMBEDDING_PROCESS = launch_model_server(
-        model_path=EMBEDDING_MODEL_PATH, port=8001, context_size=2048, embedding=True, server_name=server_name
+        model_path=EMBEDDING_MODEL_PATH, port=8001, context_size=4192, embedding=True, server_name=server_name
     )
 
 
